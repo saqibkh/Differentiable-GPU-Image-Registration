@@ -54,19 +54,30 @@ __global__ void affine_texture_kernel(
     float* output,
     int output_width,
     int output_height,
-    DeviceAffine2D source_from_dest) {
+    DeviceAffine2D source_from_dest,
+    int source_width,
+    int source_height,
+    int boundary) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x;
     const int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= output_width || y >= output_height) {
         return;
     }
 
-    const float source_x =
+    float source_x =
         source_from_dest.m00 * static_cast<float>(x) +
         source_from_dest.m01 * static_cast<float>(y) + source_from_dest.m02;
-    const float source_y =
+    float source_y =
         source_from_dest.m10 * static_cast<float>(x) +
         source_from_dest.m11 * static_cast<float>(y) + source_from_dest.m12;
+
+    // cudaAddressModeWrap is unreliable with unnormalized coordinates, so wrap manually.
+    if (boundary == static_cast<int>(BoundaryMode::Wrap)) {
+        source_x = fmodf(source_x, static_cast<float>(source_width));
+        if (source_x < 0.0f) source_x += static_cast<float>(source_width);
+        source_y = fmodf(source_y, static_cast<float>(source_height));
+        if (source_y < 0.0f) source_y += static_cast<float>(source_height);
+    }
 
     output[y * output_width + x] = tex2D<float>(texture, source_x + 0.5f, source_y + 0.5f);
 }
@@ -439,7 +450,11 @@ Image warp_affine_cuda(
     cudaArray_t source_array = nullptr;
     float* device_output = nullptr;
 
-    const cudaTextureObject_t texture = create_float_texture(source, boundary, &source_array);
+    // For wrap mode the texture hardware requires normalized coords; instead we wrap manually
+    // in the kernel and back the texture with clamp so out-of-range fetches stay valid.
+    const BoundaryMode tex_boundary =
+        (boundary == BoundaryMode::Wrap) ? BoundaryMode::Clamp : boundary;
+    const cudaTextureObject_t texture = create_float_texture(source, tex_boundary, &source_array);
 
     const std::size_t output_count = static_cast<std::size_t>(output_width) *
                                      static_cast<std::size_t>(output_height);
@@ -454,7 +469,10 @@ Image warp_affine_cuda(
         device_output,
         output_width,
         output_height,
-        to_device_affine(source_from_dest));
+        to_device_affine(source_from_dest),
+        source.width,
+        source.height,
+        static_cast<int>(boundary));
     REGISTRATION_CHECK_CUDA(cudaGetLastError());
     REGISTRATION_CHECK_CUDA(cudaDeviceSynchronize());
 
