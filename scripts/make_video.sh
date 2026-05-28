@@ -17,6 +17,6 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
   exit 1
 fi
 
-ffmpeg -y -framerate "$fps" -i "$frame_dir/frame_%05d.pgm" \
+ffmpeg -y -framerate "$fps" -i "$frame_dir/frame_%05d.png" \
   -vf "scale=iw*${scale}:ih*${scale}:flags=neighbor" \
   -pix_fmt yuv420p "$output"

@@ -117,7 +117,7 @@ Any failure calls `std::exit(1)` with `file:line` context. The thresholds are:
 | §5 Adam translation-only | Final loss < 10% of initial; recovered `tx` / `ty` within 0.35 px of truth; `iterations > 0`; aligned image has target shape |
 | §6 Adam, all three modes | Each mode reduces loss to < 10% of initial; rigid recovers `θ` within 0.03 rad; similarity recovers `scale` within 0.05 |
 | §7 Pyramid rescue | Pyramid drives loss to < 10% of initial; pyramid `tx` / `ty` within 0.6 px of truth; pyramid final loss < 50% of single-level final loss (pyramid is meaningfully better) |
-| §8 Frame export | ≥ 1 frame written; `frame_00000.pgm` exists on disk; final loss < 10% of initial |
+| §8 Frame export | ≥ 1 frame written; `frame_00000.png` exists on disk; final loss < 10% of initial |
 
 ### 4.2 Formal test suite (ctest)
 
@@ -146,7 +146,7 @@ The full suite covers the library symbols the demo depends on:
 `cpu_demo_out/cpu_demo.mp4` shows the optimizer converging from the initial
 identity transform toward the truth transform. If the optimizer diverged, this
 video would visibly oscillate. PGM snapshots of the boundary-mode tests
-(`cpu_demo_out/section2_{zero,clamp,wrap}.pgm`) and the source / target images
+(`cpu_demo_out/section2_{zero,clamp,wrap}.png`) and the source / target images
 are also written for direct inspection.
 
 ### 4.4 Exit-code semantics
@@ -201,12 +201,12 @@ On a successful run, the console ends with:
 
 | Path | Contents |
 |---|---|
-| `cpu_demo_out/section2_zero.pgm` | Gradient warped with `BoundaryMode::Zero` |
-| `cpu_demo_out/section2_clamp.pgm` | Gradient warped with `BoundaryMode::Clamp` |
-| `cpu_demo_out/section2_wrap.pgm` | Gradient warped with `BoundaryMode::Wrap` |
-| `cpu_demo_out/source.pgm` | The synthetic source image used in §8 |
-| `cpu_demo_out/target.pgm` | The warped target the optimizer must recover |
-| `cpu_demo_out/frames/frame_*.pgm` | One per recorded iteration (callback_interval = 4) |
+| `cpu_demo_out/section2_zero.png` | Gradient warped with `BoundaryMode::Zero` |
+| `cpu_demo_out/section2_clamp.png` | Gradient warped with `BoundaryMode::Clamp` |
+| `cpu_demo_out/section2_wrap.png` | Gradient warped with `BoundaryMode::Wrap` |
+| `cpu_demo_out/source.png` | The synthetic source image used in §8 |
+| `cpu_demo_out/target.png` | The warped target the optimizer must recover |
+| `cpu_demo_out/frames/frame_*.png` | One per recorded iteration (callback_interval = 4) |
 | `cpu_demo_out/cpu_demo.mp4` | Animation of optimizer convergence (if ffmpeg present) |
 
 ---

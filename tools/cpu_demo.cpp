@@ -44,7 +44,7 @@ void log_params(const char* label, const TransformParams& p) {
 
 std::string frame_name(const fs::path& directory, int frame) {
     std::ostringstream name;
-    name << "frame_" << std::setw(5) << std::setfill('0') << frame << ".pgm";
+    name << "frame_" << std::setw(5) << std::setfill('0') << frame << ".png";
     return (directory / name.str()).string();
 }
 
@@ -180,13 +180,13 @@ void section_warp_boundary_modes(const fs::path& out_dir) {
     // Write a visual sample of each mode on a 64x48 gradient.
     const Image gradient = make_gradient(64, 48);
     const TransformParams shift{0.0f, 1.0f, 12.0f, 8.0f};
-    write_pnm(warp_affine_cpu(gradient, 64, 48, shift, BoundaryMode::Zero),
-              out_dir / "section2_zero.pgm");
-    write_pnm(warp_affine_cpu(gradient, 64, 48, shift, BoundaryMode::Clamp),
-              out_dir / "section2_clamp.pgm");
-    write_pnm(warp_affine_cpu(gradient, 64, 48, shift, BoundaryMode::Wrap),
-              out_dir / "section2_wrap.pgm");
-    std::cout << "  wrote section2_{zero,clamp,wrap}.pgm to " << out_dir.string() << "\n";
+    write_image(warp_affine_cpu(gradient, 64, 48, shift, BoundaryMode::Zero),
+               out_dir / "section2_zero.png");
+    write_image(warp_affine_cpu(gradient, 64, 48, shift, BoundaryMode::Clamp),
+               out_dir / "section2_clamp.png");
+    write_image(warp_affine_cpu(gradient, 64, 48, shift, BoundaryMode::Wrap),
+               out_dir / "section2_wrap.png");
+    std::cout << "  wrote section2_{zero,clamp,wrap}.png to " << out_dir.string() << "\n";
 }
 
 // --------------------------------------------------------------------------
@@ -479,8 +479,8 @@ void section_export_frames(const fs::path& out_dir) {
     const TransformParams truth{0.08f, 1.0f, 8.0f, -5.0f};
     const Image tgt = warp_affine_cpu(src, 160, 128, truth, BoundaryMode::Clamp);
 
-    write_pnm(src, out_dir / "source.pgm");
-    write_pnm(tgt, out_dir / "target.pgm");
+    write_image(src, out_dir / "source.png");
+    write_image(tgt, out_dir / "target.png");
 
     OptimizerOptions options;
     options.max_iterations = 200;
@@ -502,7 +502,7 @@ void section_export_frames(const fs::path& out_dir) {
     IterationCallback callback = [&](const IterationRecord& record, const Image& /*aligned*/) {
         const Image full = warp_affine_cpu(
             src, tgt.width, tgt.height, record.params, BoundaryMode::Clamp);
-        write_pnm(full, frame_name(frames_dir, frame_index++));
+        write_image(full, frame_name(frames_dir, frame_index++));
     };
 
     const RegistrationResult result = align_images(src, tgt, TransformParams{}, options, callback);
@@ -520,7 +520,7 @@ void section_export_frames(const fs::path& out_dir) {
               << "  ty=" << result.params.ty << "\n";
 
     CHECK_TRUE(frame_index > 0);
-    CHECK_TRUE(fs::exists(frames_dir / "frame_00000.pgm"));
+    CHECK_TRUE(fs::exists(frames_dir / "frame_00000.png"));
     CHECK_TRUE(result.final_loss < result.initial_loss * 0.10f);
 }
 
