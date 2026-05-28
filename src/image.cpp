@@ -148,6 +148,12 @@ void validate_same_shape(const Image& lhs, const Image& rhs) {
     }
 }
 
+// GPU plan: this entire function is replaced wholesale by one tex2D() call
+// on a cudaTextureObject_t configured with cudaFilterModeLinear and the
+// matching cudaAddressMode{Border, Clamp, Wrap}. The 4-tap manual mix
+// (p00 / p10 / p01 / p11 + bilerp) is then served by the texture unit's
+// dedicated hardware path through the L1 texture cache — no separate
+// shader instructions, no boundary branching.
 float sample_bilinear(
     const Image& image,
     float x,

@@ -61,6 +61,12 @@ Image warp_for_backend(
     return warp_affine_cpu(source, output_width, output_height, params, options.boundary);
 }
 
+// GPU plan: each downsample_half step is a stencil kernel — one CUDA thread
+// per output pixel reads four neighboring source samples that coalesce in
+// 2x2 tiles. The pyramid itself is built once before optimization starts
+// and lives entirely in device memory across all subsequent iterations;
+// only level pointers need to be swapped on the host as the outer loop
+// in align_images walks from coarsest to finest.
 std::vector<Image> build_pyramid(const Image& image, int requested_levels) {
     std::vector<Image> pyramid;
     pyramid.push_back(image);
@@ -115,6 +121,11 @@ void adam_update_value(
     value -= learning_rate * first_hat / (std::sqrt(second_hat) + epsilon);
 }
 
+// GPU plan: the Adam update stays on the host. Only 4 scalars are touched
+// per step, so a kernel launch would cost more than it saves. The optimize_*
+// flags below mask which slots get updated; the gradient kernel always
+// emits all 4 partials (no branching to skip parameters), keeping the
+// device-side reduction fully fused and divergence-free.
 void apply_update(
     TransformParams& params,
     const TransformParams& gradient,
@@ -167,6 +178,14 @@ TransformParams scale_translation(const TransformParams& params, float ratio_x, 
 
 }  // namespace
 
+// GPU plan: loss_gradient_cuda fuses everything in this triple loop into a
+// single kernel: per-pixel warp (one tex2D for the value, four more for the
+// finite-difference image derivatives), per-pixel chain-rule arithmetic to
+// produce four parameter partials + loss, and a 5-way warp-shuffle
+// reduction. Each block emits five atomicAdds (one per accumulator); never
+// one per pixel. The whole backward pass costs one kernel launch per Adam
+// step regardless of image size, returning a single LossGradient (5 floats)
+// to the host. See loss_gradient_cuda in src/gpu_registration.cu.
 LossGradient loss_gradient_cpu(
     const Image& source,
     const Image& target,
@@ -226,6 +245,13 @@ LossGradient loss_gradient_cpu(
     return output;
 }
 
+// GPU plan: the outer coarse-to-fine pyramid loop stays host-driven, but
+// the inner per-iteration loop becomes a sequence of two kernel launches:
+// (1) loss_gradient_cuda returns 5 scalars and (2) apply_update mutates 4
+// scalars on the host. Source/target pyramids are uploaded into device
+// memory once before the outer loop and never round-trip during
+// optimization. The IterationCallback only fires every callback_interval
+// steps, so any device->host copy of the warped image is amortized.
 RegistrationResult align_images(
     const Image& source,
     const Image& target,

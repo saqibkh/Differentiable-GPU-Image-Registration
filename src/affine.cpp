@@ -106,6 +106,12 @@ void validate_transform_params(const TransformParams& params) {
     }
 }
 
+// GPU plan: the resulting 6-float Affine2D is computed once per iteration
+// on the host and uploaded via cudaMemcpyToSymbol into __constant__ memory.
+// Every CUDA thread in the warp / loss / gradient kernels reads the same
+// six floats through the constant-memory broadcast path — one load per
+// warp instead of per thread — keeping register pressure low and avoiding
+// per-thread global-memory traffic for the transform matrix.
 Affine2D source_from_destination(
     const TransformParams& params,
     int source_width,

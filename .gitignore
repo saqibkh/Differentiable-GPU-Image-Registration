@@ -17,7 +17,9 @@ Makefile
 *.nsys-rep
 frames/
 out/
+cpu_demo_out/
 *.pgm
 *.ppm
+*.mp4
 !resources/*.pgm
 !resources/*.ppm

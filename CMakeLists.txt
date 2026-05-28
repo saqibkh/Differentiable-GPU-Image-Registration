@@ -63,3 +63,8 @@ target_link_libraries(registration_bench PRIVATE registration_optimizer)
 
 add_executable(make_synthetic_pair tools/make_synthetic_pair.cpp)
 target_link_libraries(make_synthetic_pair PRIVATE registration_optimizer)
+
+add_executable(cpu_demo tools/cpu_demo.cpp)
+target_link_libraries(cpu_demo PRIVATE registration_optimizer)
+target_include_directories(cpu_demo PRIVATE tests)
+add_test(NAME cpu_demo COMMAND cpu_demo --out ${CMAKE_BINARY_DIR}/cpu_demo_out)

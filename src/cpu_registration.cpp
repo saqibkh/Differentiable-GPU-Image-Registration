@@ -15,6 +15,13 @@ void validate_output_shape(int width, int height) {
 
 }  // namespace
 
+// GPU plan: this nested loop becomes a 2D CUDA grid with one thread per
+// destination pixel. The manual sample_bilinear() four-tap mix collapses to
+// a single tex2D() call on a cudaTextureObject_t configured with
+// cudaFilterModeLinear (hardware bilinear interpolation served by the L1
+// texture cache). The BoundaryMode enum maps 1:1 onto
+// cudaAddressMode{Border, Clamp, Wrap}. See affine_texture_kernel in
+// src/gpu_registration.cu for the device implementation.
 Image warp_affine_cpu(
     const Image& source,
     int output_width,
@@ -57,6 +64,12 @@ Image warp_affine_cpu(
         fill_value);
 }
 
+// GPU plan: mse_cuda implements this as a two-stage warp-shuffle reduction.
+// Each thread accumulates the squared difference of its pixel pair into a
+// register; threads in a warp combine via __shfl_down_sync; one thread per
+// warp writes to shared memory; one warp per block combines those partials;
+// each block issues exactly one atomicAdd into a global accumulator.
+// Cost is one atomicAdd per block (not per pixel) regardless of image size.
 float mse_cpu(const Image& lhs, const Image& rhs) {
     validate_same_shape(lhs, rhs);
     double sum = 0.0;
@@ -67,6 +80,12 @@ float mse_cpu(const Image& lhs, const Image& rhs) {
     return static_cast<float>(sum / static_cast<double>(lhs.pixels.size()));
 }
 
+// GPU plan: NCC needs five reductions (sum_lhs, sum_rhs, sum_lhs_sq,
+// sum_rhs_sq, sum_cross). On the GPU these are fused into a single grid pass
+// over the image: each thread accumulates all five quantities for its pixel
+// into registers, then five parallel warp-shuffle reductions emit five
+// atomicAdds per block. The mean/variance/std math at the bottom runs on the
+// host from those five scalars — no second device traversal needed.
 float normalized_cross_correlation_cpu(const Image& lhs, const Image& rhs) {
     validate_same_shape(lhs, rhs);
 
