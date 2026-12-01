@@ -1,0 +1,99 @@
+name: GPU Simulator
+
+# Optional, non-required check. There is no GPU on the hosted runners, so the
+# CUDA tests print "Skipping ..." and pass without running a kernel. This builds
+# the CUDA library and runs test_gpu_warp and test_gpu_loss_gradient on a
+# simulated NVIDIA H100 (https://github.com/pantheongpu/pantheonsim), which
+# compares the CUDA warp, MSE, NCC and loss gradient with the CPU code. The
+# simulator is functional only (no timing), so it complements runs on a real
+# GPU and does not replace them.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "include/**"
+      - "src/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/gpu-sim.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gpu-tests:
+    name: CUDA tests (CUDA 13.0 and simulated H100)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libpng-dev
+
+      - name: Set up the simulated GPU and CUDA toolkit
+        uses: pantheongpu/setup-pantheonsim@deff5781e8adfd83dec98dd5242dcbc96a564773 # v0.1.10
+        with:
+          gpu: nvidia/h100
+          cuda-toolkit: "13.0"
+
+      # 90-virtual embeds PTX only, which the simulator runs, and the simulator
+      # needs a shared CUDA runtime.
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.0/bin/nvcc \
+            -DCMAKE_CUDA_ARCHITECTURES=90-virtual \
+            -DCMAKE_CUDA_RUNTIME_LIBRARY=Shared
+
+      - name: Build
+        run: cmake --build build -j3 --target test_gpu_warp test_gpu_loss_gradient
+
+      # Without a device the tests print "Skipping ..." and return 0, and a
+      # wrong-architecture run can print a VirtualGPU error and still exit 0, so
+      # the job checks the output and the kernel launches that the simulator logs
+      # (one counters line per launch).
+      - name: Test
+        run: |
+          fail=
+          # test name, then kernel:launches pairs, from a passing run
+          while read -r t expected; do
+            echo "::group::$t"
+            set +e
+            vgpu run --gpu nvidia/h100 --counters "build/$t" < /dev/null > "$t.out" 2> "$t.err"
+            rc=$?
+            set -e
+            cat "$t.out"
+            grep -vE '^\[vgpu\]\[counters\]|^    ' "$t.err" || true
+            echo "::endgroup::"
+            if [ $rc -ne 0 ]; then
+              echo "::error::$t exited with $rc"; fail=1; continue
+            fi
+            grep -q 'virtual GPU platform initialized: 1 x nvidia/h100' "$t.err" \
+              || { echo "::error::$t: simulator not initialized"; fail=1; }
+            if grep -qE 'Skipping|VirtualGPU error' "$t.out" "$t.err"; then
+              echo "::error::$t skipped or hit a device error"; fail=1
+            fi
+            if grep -q 'failed at' "$t.err"; then
+              echo "::error::$t check failed"; fail=1
+            fi
+            for pair in $expected; do
+              k=${pair%%:*}; want=${pair#*:}
+              n=$(grep -cE "^\[vgpu\]\[counters\] \S*[0-9]${k}E" "$t.err" || true)
+              echo "$t $k launches: $n (expected $want)"
+              [ "$n" -eq "$want" ] || { echo "::error::$t: $n $k launches, expected $want"; fail=1; }
+            done
+          done <<'EOF_TESTS'
+          test_gpu_warp affine_texture_kernel:3 affine_global_kernel:1 mse_reduce_kernel:1 ncc_reduce_kernel:2
+          test_gpu_loss_gradient loss_gradient_texture_kernel:31 affine_texture_kernel:1
+          EOF_TESTS
+          [ -z "$fail" ]
